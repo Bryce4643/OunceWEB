@@ -1,0 +1,106 @@
+# Builds OunceWEB (the browser and the nx2dl downloader plugin) for the
+# Switch 2 and packs them as OunceWEB.zip, the SD card's layout. A push to
+# main whose OUNCEWEB_VERSION (gx/version.h) has no release yet publishes
+# one, tagged v<version>.
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: docker.io/devkitpro/devkita64:20260219
+    steps:
+      - uses: actions/checkout@v4
+
+      # A devkit that installed once is kept: pkg.devkitpro.org often refuses
+      # CI runners (403); running the job again helps.
+      - name: Restore the devkit
+        id: devkit-cache
+        uses: actions/cache@v4
+        with:
+          path: /opt/devkitpro
+          key: devkitpro-ounceweb-${{ github.run_id }}
+          restore-keys: devkitpro-ounceweb-
+
+      - name: Install the Switch 2 devkit and portlibs
+        if: steps.devkit-cache.outputs.cache-hit != 'true'
+        run: |
+          [ -e /opt/devkitpro/libounce/switch2_cpu.mk ] || sh .github/scripts/install-ounce-devkit.sh
+          sh .github/scripts/install-portlibs.sh
+
+      - name: Build tools
+        run: |
+          apt-get update >/dev/null
+          apt-get install -y --no-install-recommends flex bison bc libelf-dev cpio rsync \
+            build-essential python3 e2fsprogs libegl-dev libgles-dev git zip curl >/dev/null
+
+      - name: Restore the kernel (LKL)
+        uses: actions/cache@v4
+        with:
+          path: /work/linux-nx2
+          key: lkl-nx2-${{ hashFiles('gx/build-nx.sh', 'gx/lkl/**') }}
+
+      - name: Get the kernel (LKL)
+        run: |
+          mkdir -p /work
+          [ -d /work/linux-nx2 ] || [ -d /work/linux ] ||
+            git clone -q --depth 1 https://github.com/lkl/linux /work/linux
+
+      - name: What build-nx.sh takes from the PC build
+        run: |
+          OUT=/work/gx-out
+          mkdir -p $OUT
+          thunks() { grep -ohE "$1 [a-zA-Z0-9]+" "$@" | awk '{ print $2 }' | sort -u |
+            grep -vx eglGetProcAddress | sed 's/.*/GX_THUNK(&)/'; }
+          thunks EGLAPIENTRY /usr/include/EGL/egl.h | grep -v '^GX_THUNK(EGLAPIENTRY)$' >$OUT/egl.list
+          grep -ohE "GL_APIENTRY [a-zA-Z0-9]+" /usr/include/GLES2/gl2.h /usr/include/GLES3/gl32.h |
+            awk '{ print $2 }' | sort -u | sed 's/.*/GX_THUNK(&)/' >$OUT/gles.list
+          mke2fs -q -t ext4 -L profile $OUT/profile.ext4 256M
+          gzip -9 -k $OUT/profile.ext4
+
+      - name: Build the browser
+        run: SWITCH2=1 bash gx/build-nx.sh
+
+      - name: Build the downloader plugin
+        run: make -C nx2dl/plugin
+
+      - name: Pack OunceWEB.zip
+        run: |
+          rm -rf pack && mkdir -p pack/kaihen/plugins
+          cp -r gx/dist-nx2/switch pack/
+          cp nx2dl/plugin/nx2dl.nso pack/kaihen/plugins/
+          (cd pack && zip -qr ../OunceWEB.zip .)
+          unzip -l OunceWEB.zip
+          echo "VERSION=$(sed -n 's/^#define OUNCEWEB_VERSION "\(.*\)"/\1/p' gx/version.h)" >>$GITHUB_ENV
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OunceWEB
+          path: OunceWEB.zip
+
+      - name: Publish the release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$VERSION"
+          api="https://api.github.com/repos/${{ github.repository }}"
+          auth="Authorization: Bearer $GH_TOKEN"
+          if curl -sf -H "$auth" "$api/releases/tags/$tag" >/dev/null; then
+            echo "$tag is out already: nothing to publish"; exit 0
+          fi
+          notes="OunceWEB $VERSION. Copy the folders in OunceWEB.zip to the root of your SD card. See the README for what is new and how to install."
+          id=$(curl -sf -H "$auth" -X POST "$api/releases" \
+            -d "$(printf '{"tag_name":"%s","target_commitish":"%s","name":"OunceWEB %s","body":"%s"}' \
+                 "$tag" "$GITHUB_SHA" "$VERSION" "$notes")" | sed -n 's/^  "id": \([0-9]*\),/\1/p' | head -1)
+          [ -n "$id" ] || { echo "could not make the release"; exit 1; }
+          curl -sf -H "$auth" -H "Content-Type: application/zip" --data-binary @OunceWEB.zip \
+            "https://uploads.github.com/repos/${{ github.repository }}/releases/$id/assets?name=OunceWEB.zip" >/dev/null
+          echo "published $tag"
