@@ -10,5 +10,5 @@
 /* OunceWEB's own version: what its menu and launcher show and its releases
  * are named by. GX_VERSION stays Chromium NX's, whose release has the image. */
 #ifndef OUNCEWEB_VERSION
-#define OUNCEWEB_VERSION "1.0.0"
+#define OUNCEWEB_VERSION "1.0.1"
 #endif
