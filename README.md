@@ -1,4 +1,8 @@
-# OunceWEB
+<p align="center">
+  <img src="assets/ounceweb-logo.png" alt="OunceWEB" width="160">
+</p>
+
+<h1 align="center">OunceWEB</h1>
 
 **A touch- and controller-friendly Chromium web browser for the Nintendo
 Switch 2, with a background downloader.**
@@ -10,6 +14,17 @@ shortcuts for hbmenu, extensions, and downloads that keep going after you
 close the browser.
 
 This is experimental software. Keep a backup of your SD card.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![The + menu](assets/screenshots/menu.png) | ![The keyboard](assets/screenshots/keyboard.png) |
+| The + menu | The built-in keyboard |
+| ![Every download asks first](assets/screenshots/confirm.png) | ![Downloads](assets/screenshots/downloads.png) |
+| Every download asks first, and you pick the folder | Downloads keep going in the background |
+| ![Themes](assets/screenshots/themes.png) | ![Home](assets/screenshots/home.png) |
+| Ten colour themes | Home: search, your sites and shortcuts |
 
 ## What you need
 
